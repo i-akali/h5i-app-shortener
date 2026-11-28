@@ -1,0 +1,14 @@
+# Read by `h5i app`: extract, check, prove, mutate, doctor.
+
+[extract]
+crate = "kernel"
+# Charon starts here and extracts what it reaches.
+start-from = ["transition"]
+schema = true
+include = ["h5i_app_sql"]
+
+[check]
+# Must exist and use only Lean's standard axioms. Every theorem in a
+# hand-written module under proofs/ is gated anyway; naming the main ones
+# here catches a rename.
+theorems = ["h5i_app_shortener_kernel.Spike.put_keeps_slugs_unique"]
