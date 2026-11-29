@@ -349,7 +349,7 @@ def Link.put
   Link.put_loop v x 0#usize
 
 /-- [h5i_app_shortener_kernel::{impl core::clone::Clone for h5i_app_shortener_kernel::Link}::clone]:
-    Source: 'kernel/src/lib.rs', lines 16:13-16:18
+    Source: 'kernel/src/lib.rs', lines 36:13-36:18
     Visibility: public -/
 def Link.Insts.CoreCloneClone.clone (self : Link) : Result Link := do
   let v ← alloc.vec.CloneVec.clone core.clone.CloneU8 self.slug
@@ -495,7 +495,7 @@ def decode (r : Rows) : Result (Option Snapshot) := do
   | some x => ok (some { links := x })
 
 /-- [h5i_app_shortener_kernel::Write]
-    Source: 'kernel/src/lib.rs', lines 32:0-35:1
+    Source: 'kernel/src/lib.rs', lines 56:0-59:1
     Visibility: public -/
 @[discriminant isize]
 inductive Write where
@@ -503,7 +503,7 @@ inductive Write where
 | DelLink : alloc.vec.Vec Std.U8 → Write
 
 /-- [h5i_app_shortener_kernel::apply_write]:
-    Source: 'kernel/src/lib.rs', lines 51:0-56:1 -/
+    Source: 'kernel/src/lib.rs', lines 257:0-262:1 -/
 def apply_write (s : Snapshot) (w : Write) : Result Snapshot := do
   match w with
   | Write.PutLink l => let v ← Link.put s.links l
@@ -512,7 +512,7 @@ def apply_write (s : Snapshot) (w : Write) : Result Snapshot := do
                           ok { links := v }
 
 /-- [h5i_app_shortener_kernel::{impl core::clone::Clone for h5i_app_shortener_kernel::Write}::clone]:
-    Source: 'kernel/src/lib.rs', lines 31:9-31:14
+    Source: 'kernel/src/lib.rs', lines 55:9-55:14
     Visibility: public -/
 def Write.Insts.CoreCloneClone.clone (self : Write) : Result Write := do
   match self with
@@ -524,14 +524,14 @@ def Write.Insts.CoreCloneClone.clone (self : Write) : Result Write := do
     ok (Write.DelLink v)
 
 /-- Trait implementation: [h5i_app_shortener_kernel::{impl core::clone::Clone for h5i_app_shortener_kernel::Link}]
-    Source: 'kernel/src/lib.rs', lines 16:13-16:18 -/
+    Source: 'kernel/src/lib.rs', lines 36:13-36:18 -/
 @[reducible]
 def Link.Insts.CoreCloneClone : core.clone.Clone Link := {
   clone := Link.Insts.CoreCloneClone.clone
 }
 
 /-- [h5i_app_shortener_kernel::{impl core::clone::Clone for h5i_app_shortener_kernel::Snapshot}::clone]:
-    Source: 'kernel/src/lib.rs', lines 11:13-11:18
+    Source: 'kernel/src/lib.rs', lines 31:13-31:18
     Visibility: public -/
 def Snapshot.Insts.CoreCloneClone.clone
   (self : Snapshot) : Result Snapshot := do
@@ -577,7 +577,7 @@ def apply (snap : Snapshot) (ws : alloc.vec.Vec Write) : Result Snapshot := do
   apply_loop ws s 0#usize
 
 /-- [h5i_app_shortener_kernel::sql_write]:
-    Source: 'kernel/src/lib.rs', lines 59:0-64:1 -/
+    Source: 'kernel/src/lib.rs', lines 266:0-271:1 -/
 def sql_write
   (w : Write) (out : alloc.vec.Vec h5i_app_sql.Write) :
   Result (alloc.vec.Vec h5i_app_sql.Write)
@@ -631,27 +631,482 @@ def sql_writes
   (ws : alloc.vec.Vec Write) : Result (alloc.vec.Vec h5i_app_sql.Write) := do
   sql_writes_loop ws (alloc.vec.Vec.new h5i_app_sql.Write) 0#usize
 
+/-- [h5i_app_shortener_kernel::MAX_SLUG]
+    Source: 'kernel/src/lib.rs', lines 15:0-15:31
+    Visibility: public -/
+@[global_simps, irreducible] def MAX_SLUG : Std.Usize := 32#usize
+
+/-- [h5i_app_shortener_kernel::MAX_TARGET]
+    Source: 'kernel/src/lib.rs', lines 18:0-18:35
+    Visibility: public -/
+@[global_simps, irreducible] def MAX_TARGET : Std.Usize := 2048#usize
+
+/-- [h5i_app_shortener_kernel::Principal]
+    Source: 'kernel/src/lib.rs', lines 22:0-25:1
+    Visibility: public -/
+structure Principal where
+  org : Std.U64
+  user : Std.U64
+
 /-- [h5i_app_shortener_kernel::Command]
-    Source: 'kernel/src/lib.rs', lines 26:0-29:1
+    Source: 'kernel/src/lib.rs', lines 46:0-53:1
     Visibility: public -/
 @[discriminant isize]
 inductive Command where
-| Put : alloc.vec.Vec Std.U8 → alloc.vec.Vec Std.U8 → Command
-| Del : alloc.vec.Vec Std.U8 → Command
+| Shorten : alloc.vec.Vec Std.U8 → alloc.vec.Vec Std.U8 → Command
+| ShortenGenerated : Std.U64 → alloc.vec.Vec Std.U8 → Command
+| Retarget : alloc.vec.Vec Std.U8 → alloc.vec.Vec Std.U8 → Command
+| Delete : alloc.vec.Vec Std.U8 → Command
+| Resolve : alloc.vec.Vec Std.U8 → Command
+| ListMine : Command
+
+/-- [h5i_app_shortener_kernel::Reply]
+    Source: 'kernel/src/lib.rs', lines 62:0-69:1
+    Visibility: public -/
+@[discriminant isize]
+inductive Reply where
+| Created : alloc.vec.Vec Std.U8 → Reply
+| Done : Reply
+| Target : alloc.vec.Vec Std.U8 → Reply
+| Links : alloc.vec.Vec Link → Reply
+
+/-- [h5i_app_shortener_kernel::Error]
+    Source: 'kernel/src/lib.rs', lines 72:0-78:1
+    Visibility: public -/
+@[discriminant isize]
+inductive Error where
+| BadSlug : Error
+| BadTarget : Error
+| SlugTaken : Error
+| NotFound : Error
+| Forbidden : Error
+
+/-- [h5i_app_shortener_kernel::one]:
+    Source: 'kernel/src/lib.rs', lines 82:0-86:1 -/
+def one (w : Write) : Result (alloc.vec.Vec Write) := do
+  alloc.vec.Vec.push (alloc.vec.Vec.new Write) w
+
+/-- [h5i_app_shortener_kernel::slug_ok]:
+    Source: 'kernel/src/lib.rs', lines 89:0-91:1
+    Visibility: public -/
+def slug_ok (s : alloc.vec.Vec Std.U8) : Result Bool := do
+  let i := alloc.vec.Vec.len s
+  if i > 0#usize
+  then let i1 := alloc.vec.Vec.len s
+       ok (i1 <= MAX_SLUG)
+  else ok false
+
+/-- [h5i_app_shortener_kernel::is_http]:
+    Source: 'kernel/src/lib.rs', lines 100:0-114:1 -/
+def is_http (t : alloc.vec.Vec Std.U8) : Result Bool := do
+  let i := alloc.vec.Vec.len t
+  if i < 7#usize
+  then ok false
+  else
+    let i1 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U8) t
+        0#usize
+    if i1 != 104#u8
+    then ok false
+    else
+      let i2 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U8) t
+          1#usize
+      if i2 != 116#u8
+      then ok false
+      else
+        let i3 ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U8) t
+            2#usize
+        if i3 != 116#u8
+        then ok false
+        else
+          let i4 ←
+            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U8)
+              t 3#usize
+          if i4 != 112#u8
+          then ok false
+          else
+            let i5 ←
+              alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                Std.U8) t 4#usize
+            if i5 = 58#u8
+            then
+              let i6 ←
+                alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                  Std.U8) t 5#usize
+              if i6 = 47#u8
+              then
+                let i7 ←
+                  alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                    Std.U8) t 6#usize
+                ok (i7 = 47#u8)
+              else ok false
+            else
+              if i5 = 115#u8
+              then
+                let i6 := alloc.vec.Vec.len t
+                if i6 >= 8#usize
+                then
+                  let i7 ←
+                    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                      Std.U8) t 5#usize
+                  if i7 = 58#u8
+                  then
+                    let i8 ←
+                      alloc.vec.Vec.index
+                        (core.slice.index.SliceIndexUsizeSlice Std.U8) t
+                        6#usize
+                    if i8 = 47#u8
+                    then
+                      let i9 ←
+                        alloc.vec.Vec.index
+                          (core.slice.index.SliceIndexUsizeSlice Std.U8) t
+                          7#usize
+                      ok (i9 = 47#u8)
+                    else ok false
+                  else ok false
+                else ok false
+              else ok false
+
+/-- [h5i_app_shortener_kernel::target_ok]:
+    Source: 'kernel/src/lib.rs', lines 95:0-97:1
+    Visibility: public -/
+def target_ok (t : alloc.vec.Vec Std.U8) : Result Bool := do
+  let i := alloc.vec.Vec.len t
+  if i <= MAX_TARGET
+  then is_http t
+  else ok false
+
+/-- [h5i_app_shortener_kernel::digit]:
+    Source: 'kernel/src/lib.rs', lines 117:0-119:1 -/
+def digit (d : Std.U64) : Result Std.U8 := do
+  if d < 10#u64
+  then let i ← lift (UScalar.cast .U8 d)
+       48#u8 + i
+  else let i ← d - 10#u64
+       let i1 ← lift (UScalar.cast .U8 i)
+       97#u8 + i1
+
+/-- [h5i_app_shortener_kernel::encode_slug]: loop body 0:
+    Source: 'kernel/src/lib.rs', lines 128:4-131:5
+    Visibility: public -/
+@[rust_loop_body]
+def encode_slug_loop0.body
+  (rev : alloc.vec.Vec Std.U8) (n : Std.U64) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U8) × Std.U64) (alloc.vec.Vec
+    Std.U8))
+  := do
+  if n > 0#u64
+  then
+    let i ← n % 36#u64
+    let i1 ← digit i
+    let rev1 ← alloc.vec.Vec.push rev i1
+    let n1 ← n / 36#u64
+    ok (cont (rev1, n1))
+  else ok (done rev)
+
+/-- [h5i_app_shortener_kernel::encode_slug]: loop 0:
+    Source: 'kernel/src/lib.rs', lines 128:4-131:5
+    Visibility: public -/
+@[rust_loop]
+def encode_slug_loop0
+  (rev : alloc.vec.Vec Std.U8) (n : Std.U64) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  loop
+    (fun (rev1, n1) => encode_slug_loop0.body rev1 n1)
+    (rev, n)
+
+/-- [h5i_app_shortener_kernel::encode_slug]: loop body 1:
+    Source: 'kernel/src/lib.rs', lines 134:4-137:5
+    Visibility: public -/
+@[rust_loop_body]
+def encode_slug_loop1.body
+  (rev : alloc.vec.Vec Std.U8) (out : alloc.vec.Vec Std.U8) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U8) × Std.Usize) (alloc.vec.Vec
+    Std.U8))
+  := do
+  if i > 0#usize
+  then
+    let i1 ← i - 1#usize
+    let i2 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U8) rev i1
+    let out1 ← alloc.vec.Vec.push out i2
+    ok (cont (out1, i1))
+  else ok (done out)
+
+/-- [h5i_app_shortener_kernel::encode_slug]: loop 1:
+    Source: 'kernel/src/lib.rs', lines 134:4-137:5
+    Visibility: public -/
+@[rust_loop]
+def encode_slug_loop1
+  (rev : alloc.vec.Vec Std.U8) (out : alloc.vec.Vec Std.U8) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  loop
+    (fun (out1, i1) => encode_slug_loop1.body rev out1 i1)
+    (out, i)
+
+/-- [h5i_app_shortener_kernel::encode_slug]:
+    Source: 'kernel/src/lib.rs', lines 123:0-139:1
+    Visibility: public -/
+def encode_slug (seed : Std.U64) : Result (alloc.vec.Vec Std.U8) := do
+  let i ← seed % 36#u64
+  let i1 ← digit i
+  let rev ← alloc.vec.Vec.push (alloc.vec.Vec.new Std.U8) i1
+  let n ← seed / 36#u64
+  let rev1 ← encode_slug_loop0 rev n
+  let i2 := alloc.vec.Vec.len rev1
+  encode_slug_loop1 rev1 (alloc.vec.Vec.new Std.U8) i2
+
+/-- [h5i_app_shortener_kernel::find_link]: loop body 0:
+    Source: 'kernel/src/lib.rs', lines 143:4-150:1
+    Visibility: public -/
+@[rust_loop_body]
+def find_link_loop.body
+  (ls : alloc.vec.Vec Link) (slug : alloc.vec.Vec Std.U8) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option Link))
+  := do
+  let i1 := alloc.vec.Vec.len ls
+  if i < i1
+  then
+    let l ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Link) ls i
+    let b ←
+      alloc.vec.partial_eq.PartialEqVec.eq core.cmp.PartialEqU8 l.slug slug
+    if b
+    then let l1 ← Link.Insts.CoreCloneClone.clone l
+         ok (done (some l1))
+    else let i2 ← i + 1#usize
+         ok (cont i2)
+  else ok (done none)
+
+/-- [h5i_app_shortener_kernel::find_link]: loop 0:
+    Source: 'kernel/src/lib.rs', lines 143:4-150:1
+    Visibility: public -/
+@[rust_loop]
+def find_link_loop
+  (ls : alloc.vec.Vec Link) (slug : alloc.vec.Vec Std.U8) (i : Std.Usize) :
+  Result (Option Link)
+  := do
+  loop
+    (fun i1 => find_link_loop.body ls slug i1)
+    i
+
+/-- [h5i_app_shortener_kernel::find_link]:
+    Source: 'kernel/src/lib.rs', lines 141:0-150:1
+    Visibility: public -/
+@[reducible]
+def find_link
+  (ls : alloc.vec.Vec Link) (slug : alloc.vec.Vec Std.U8) :
+  Result (Option Link)
+  := do
+  find_link_loop ls slug 0#usize
+
+/-- [h5i_app_shortener_kernel::is_taken]: loop body 0:
+    Source: 'kernel/src/lib.rs', lines 154:4-161:1
+    Visibility: public -/
+@[rust_loop_body]
+def is_taken_loop.body
+  (ls : alloc.vec.Vec Link) (slug : alloc.vec.Vec Std.U8) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := alloc.vec.Vec.len ls
+  if i < i1
+  then
+    let l ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Link) ls i
+    let b ←
+      alloc.vec.partial_eq.PartialEqVec.eq core.cmp.PartialEqU8 l.slug slug
+    if b
+    then ok (done true)
+    else let i2 ← i + 1#usize
+         ok (cont i2)
+  else ok (done false)
+
+/-- [h5i_app_shortener_kernel::is_taken]: loop 0:
+    Source: 'kernel/src/lib.rs', lines 154:4-161:1
+    Visibility: public -/
+@[rust_loop]
+def is_taken_loop
+  (ls : alloc.vec.Vec Link) (slug : alloc.vec.Vec Std.U8) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => is_taken_loop.body ls slug i1)
+    i
+
+/-- [h5i_app_shortener_kernel::is_taken]:
+    Source: 'kernel/src/lib.rs', lines 152:0-161:1
+    Visibility: public -/
+@[reducible]
+def is_taken
+  (ls : alloc.vec.Vec Link) (slug : alloc.vec.Vec Std.U8) : Result Bool := do
+  is_taken_loop ls slug 0#usize
+
+/-- [h5i_app_shortener_kernel::put_new]:
+    Source: 'kernel/src/lib.rs', lines 165:0-174:1 -/
+def put_new
+  (user : Std.U64) (s : Snapshot) (slug : alloc.vec.Vec Std.U8)
+  (target : alloc.vec.Vec Std.U8) :
+  Result (core.result.Result ((alloc.vec.Vec Write) × Reply) Error)
+  := do
+  let b ← target_ok target
+  if b
+  then
+    let b1 ← is_taken s.links slug
+    if b1
+    then ok (core.result.Result.Err Error.SlugTaken)
+    else
+      let v ← alloc.vec.CloneVec.clone core.clone.CloneU8 slug
+      let v1 ← alloc.vec.CloneVec.clone core.clone.CloneU8 target
+      let v2 ←
+        one (Write.PutLink
+          { slug := v, owner := user, target := v1, clicks := 0#u64 })
+      ok (core.result.Result.Ok (v2, Reply.Created slug))
+  else ok (core.result.Result.Err Error.BadTarget)
+
+/-- [h5i_app_shortener_kernel::shorten]:
+    Source: 'kernel/src/lib.rs', lines 176:0-181:1 -/
+def shorten
+  (user : Std.U64) (s : Snapshot) (slug : alloc.vec.Vec Std.U8)
+  (target : alloc.vec.Vec Std.U8) :
+  Result (core.result.Result ((alloc.vec.Vec Write) × Reply) Error)
+  := do
+  let b ← slug_ok slug
+  if b
+  then
+    let v ← alloc.vec.CloneVec.clone core.clone.CloneU8 slug
+    put_new user s v target
+  else ok (core.result.Result.Err Error.BadSlug)
+
+/-- [h5i_app_shortener_kernel::shorten_generated]:
+    Source: 'kernel/src/lib.rs', lines 183:0-185:1 -/
+def shorten_generated
+  (user : Std.U64) (s : Snapshot) (seed : Std.U64)
+  (target : alloc.vec.Vec Std.U8) :
+  Result (core.result.Result ((alloc.vec.Vec Write) × Reply) Error)
+  := do
+  let v ← encode_slug seed
+  put_new user s v target
+
+/-- [h5i_app_shortener_kernel::retarget]:
+    Source: 'kernel/src/lib.rs', lines 187:0-202:1 -/
+def retarget
+  (user : Std.U64) (s : Snapshot) (slug : alloc.vec.Vec Std.U8)
+  (target : alloc.vec.Vec Std.U8) :
+  Result (core.result.Result ((alloc.vec.Vec Write) × Reply) Error)
+  := do
+  let b ← target_ok target
+  if b
+  then
+    let o ← find_link s.links slug
+    match o with
+    | none => ok (core.result.Result.Err Error.NotFound)
+    | some l =>
+      if l.owner != user
+      then ok (core.result.Result.Err Error.Forbidden)
+      else
+        let v ← alloc.vec.CloneVec.clone core.clone.CloneU8 slug
+        let v1 ← alloc.vec.CloneVec.clone core.clone.CloneU8 target
+        let v2 ← one (Write.PutLink { l with slug := v, target := v1 })
+        ok (core.result.Result.Ok (v2, Reply.Done))
+  else ok (core.result.Result.Err Error.BadTarget)
+
+/-- [h5i_app_shortener_kernel::delete]:
+    Source: 'kernel/src/lib.rs', lines 204:0-215:1 -/
+def delete
+  (user : Std.U64) (s : Snapshot) (slug : alloc.vec.Vec Std.U8) :
+  Result (core.result.Result ((alloc.vec.Vec Write) × Reply) Error)
+  := do
+  let o ← find_link s.links slug
+  match o with
+  | none => ok (core.result.Result.Err Error.NotFound)
+  | some l =>
+    if l.owner = user
+    then
+      let v ← alloc.vec.CloneVec.clone core.clone.CloneU8 slug
+      let v1 ← one (Write.DelLink v)
+      ok (core.result.Result.Ok (v1, Reply.Done))
+    else ok (core.result.Result.Err Error.Forbidden)
+
+/-- [h5i_app_shortener_kernel::resolve]:
+    Source: 'kernel/src/lib.rs', lines 219:0-229:1 -/
+def resolve
+  (s : Snapshot) (slug : alloc.vec.Vec Std.U8) :
+  Result (core.result.Result ((alloc.vec.Vec Write) × Reply) Error)
+  := do
+  let o ← find_link s.links slug
+  match o with
+  | none => ok (core.result.Result.Err Error.NotFound)
+  | some l =>
+    let clicks ←
+      if l.clicks = core.num.U64.MAX
+      then ok l.clicks
+      else l.clicks + 1#u64
+    let target ← alloc.vec.CloneVec.clone core.clone.CloneU8 l.target
+    let v ← one (Write.PutLink { l with clicks })
+    ok (core.result.Result.Ok (v, Reply.Target target))
+
+/-- [h5i_app_shortener_kernel::list_mine]: loop body 0:
+    Source: 'kernel/src/lib.rs', lines 234:4-239:5 -/
+@[rust_loop_body]
+def list_mine_loop.body
+  (user : Std.U64) (s : Snapshot) (mine : alloc.vec.Vec Link) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Link) × Std.Usize) (alloc.vec.Vec Link))
+  := do
+  let i1 := alloc.vec.Vec.len s.links
+  if i < i1
+  then
+    let l ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Link) 
+        s.links i
+    let mine1 ←
+      if l.owner = user
+      then
+        do
+        let l1 ← Link.Insts.CoreCloneClone.clone l
+        alloc.vec.Vec.push mine l1
+      else ok mine
+    let i2 ← i + 1#usize
+    ok (cont (mine1, i2))
+  else ok (done mine)
+
+/-- [h5i_app_shortener_kernel::list_mine]: loop 0:
+    Source: 'kernel/src/lib.rs', lines 234:4-239:5 -/
+@[rust_loop]
+def list_mine_loop
+  (user : Std.U64) (s : Snapshot) (mine : alloc.vec.Vec Link) (i : Std.Usize) :
+  Result (alloc.vec.Vec Link)
+  := do
+  loop
+    (fun (mine1, i1) => list_mine_loop.body user s mine1 i1)
+    (mine, i)
+
+/-- [h5i_app_shortener_kernel::list_mine]:
+    Source: 'kernel/src/lib.rs', lines 231:0-241:1 -/
+def list_mine
+  (user : Std.U64) (s : Snapshot) :
+  Result (core.result.Result ((alloc.vec.Vec Write) × Reply) Error)
+  := do
+  let mine ← list_mine_loop user s (alloc.vec.Vec.new Link) 0#usize
+  ok (core.result.Result.Ok (alloc.vec.Vec.new Write, Reply.Links mine))
 
 /-- [h5i_app_shortener_kernel::transition]:
-    Source: 'kernel/src/lib.rs', lines 39:0-48:1
+    Source: 'kernel/src/lib.rs', lines 245:0-254:1
     Visibility: public -/
 def transition
-  (_s : Snapshot) (cmd : Command) : Result (alloc.vec.Vec Write) := do
+  (actor : Principal) (s : Snapshot) (cmd : Command) :
+  Result (core.result.Result ((alloc.vec.Vec Write) × Reply) Error)
+  := do
   match cmd with
-  | Command.Put slug target =>
-    let v ← alloc.vec.CloneVec.clone core.clone.CloneU8 slug
-    let v1 ← alloc.vec.CloneVec.clone core.clone.CloneU8 target
-    alloc.vec.Vec.push (alloc.vec.Vec.new Write) (Write.PutLink
-      { slug := v, owner := 0#u64, target := v1, clicks := 0#u64 })
-  | Command.Del slug =>
-    let v ← alloc.vec.CloneVec.clone core.clone.CloneU8 slug
-    alloc.vec.Vec.push (alloc.vec.Vec.new Write) (Write.DelLink v)
+  | Command.Shorten slug target => shorten actor.user s slug target
+  | Command.ShortenGenerated seed target =>
+    shorten_generated actor.user s seed target
+  | Command.Retarget slug target => retarget actor.user s slug target
+  | Command.Delete slug => delete actor.user s slug
+  | Command.Resolve slug => resolve s slug
+  | Command.ListMine => list_mine actor.user s
 
 end h5i_app_shortener_kernel
