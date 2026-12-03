@@ -197,6 +197,16 @@ theorem resolve_spec (s : Snapshot) (slug : alloc.vec.Vec U8) :
   · exact bump_max _ ‹_›
   · exact bump_succ _ _ ‹_› clicks_post
 
+/-- What `Resolve` replies: the link's target, or `NotFound` when there is no
+link with that slug. -/
+theorem resolve_reply_spec (s : Snapshot) (slug : alloc.vec.Vec U8) :
+    resolve s slug ⦃ r => (findLink (Snapshot.toSt s) slug = none → r = .Err .NotFound) ∧
+      ∀ q, findLink (Snapshot.toSt s) slug = some q → ∃ ws, r = .Ok (ws, .Target q.target) ⦄ := by
+  unfold resolve
+  h5i_steps
+  case hmax => exact succ_le_max _ ‹_›
+  all_goals (rw [findLink_toSt, ← o_post]; clear o_post; simp_all)
+
 /-- The caller's links, in table order; nothing is written. -/
 theorem list_mine_spec (u : U64) (s : Snapshot) :
     list_mine u s ⦃ r => ∀ ws rep, r = .Ok (ws, rep) → ws.val = [] ∧

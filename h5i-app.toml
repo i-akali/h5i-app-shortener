@@ -9,6 +9,17 @@ include = ["h5i_app_sql"]
 
 [check]
 # Must exist and use only Lean's standard axioms. Every theorem in a
-# hand-written module under proofs/ is gated anyway; naming the main ones
-# here catches a rename.
-theorems = ["h5i_app_shortener_kernel.Spike.put_keeps_slugs_unique"]
+# hand-written module under proofs/ is gated anyway; naming the Proof Map
+# theorems of specs/001-shortener/plan.md here catches a rename.
+theorems = [
+    "h5i_app_shortener_kernel.Theorems.reachable_inv",        # INV-01, INV-03
+    "h5i_app_shortener_kernel.Theorems.owner_kept",           # INV-02
+    "h5i_app_shortener_kernel.Theorems.clicks_kept",          # INV-04
+    "h5i_app_shortener_kernel.Theorems.authorized_reachable", # AUTH-01, AUTH-02
+    "h5i_app_shortener_kernel.Theorems.others_unchanged",     # AUTH-01, AUTH-02
+    "h5i_app_shortener_kernel.Theorems.resolve_reply",        # RES-01
+    "h5i_app_shortener_kernel.Theorems.target_after_put",     # RES-01
+    "h5i_app_shortener_kernel.Theorems.gone_after_delete",    # RES-01
+    "h5i_app_shortener_kernel.Theorems.target_kept",          # RES-01
+    "h5i_app_shortener_kernel.Theorems.list_mine_exact",      # LIST-01
+]
