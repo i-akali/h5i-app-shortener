@@ -161,8 +161,11 @@ pub fn is_taken(ls: &Vec<Link>, slug: &Text) -> bool {
 }
 
 /// A new link under `slug`, owned by `user`. Both ways of shortening end here,
-/// so the taken-slug check exists once.
+/// so the slug, target and taken-slug checks exist once.
 fn put_new(user: u64, s: &Snapshot, slug: Text, target: &Text) -> Outcome {
+    if !slug_ok(&slug) {
+        return Err(Error::BadSlug);
+    }
     if !target_ok(target) {
         return Err(Error::BadTarget);
     }
@@ -174,9 +177,6 @@ fn put_new(user: u64, s: &Snapshot, slug: Text, target: &Text) -> Outcome {
 }
 
 fn shorten(user: u64, s: &Snapshot, slug: &Text, target: &Text) -> Outcome {
-    if !slug_ok(slug) {
-        return Err(Error::BadSlug);
-    }
     put_new(user, s, slug.clone(), target)
 }
 

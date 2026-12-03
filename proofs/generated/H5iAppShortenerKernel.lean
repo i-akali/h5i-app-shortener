@@ -946,30 +946,8 @@ def is_taken
   is_taken_loop ls slug 0#usize
 
 /-- [h5i_app_shortener_kernel::put_new]:
-    Source: 'kernel/src/lib.rs', lines 165:0-174:1 -/
+    Source: 'kernel/src/lib.rs', lines 165:0-177:1 -/
 def put_new
-  (user : Std.U64) (s : Snapshot) (slug : alloc.vec.Vec Std.U8)
-  (target : alloc.vec.Vec Std.U8) :
-  Result (core.result.Result ((alloc.vec.Vec Write) × Reply) Error)
-  := do
-  let b ← target_ok target
-  if b
-  then
-    let b1 ← is_taken s.links slug
-    if b1
-    then ok (core.result.Result.Err Error.SlugTaken)
-    else
-      let v ← alloc.vec.CloneVec.clone core.clone.CloneU8 slug
-      let v1 ← alloc.vec.CloneVec.clone core.clone.CloneU8 target
-      let v2 ←
-        one (Write.PutLink
-          { slug := v, owner := user, target := v1, clicks := 0#u64 })
-      ok (core.result.Result.Ok (v2, Reply.Created slug))
-  else ok (core.result.Result.Err Error.BadTarget)
-
-/-- [h5i_app_shortener_kernel::shorten]:
-    Source: 'kernel/src/lib.rs', lines 176:0-181:1 -/
-def shorten
   (user : Std.U64) (s : Snapshot) (slug : alloc.vec.Vec Std.U8)
   (target : alloc.vec.Vec Std.U8) :
   Result (core.result.Result ((alloc.vec.Vec Write) × Reply) Error)
@@ -977,9 +955,31 @@ def shorten
   let b ← slug_ok slug
   if b
   then
-    let v ← alloc.vec.CloneVec.clone core.clone.CloneU8 slug
-    put_new user s v target
+    let b1 ← target_ok target
+    if b1
+    then
+      let b2 ← is_taken s.links slug
+      if b2
+      then ok (core.result.Result.Err Error.SlugTaken)
+      else
+        let v ← alloc.vec.CloneVec.clone core.clone.CloneU8 slug
+        let v1 ← alloc.vec.CloneVec.clone core.clone.CloneU8 target
+        let v2 ←
+          one (Write.PutLink
+            { slug := v, owner := user, target := v1, clicks := 0#u64 })
+        ok (core.result.Result.Ok (v2, Reply.Created slug))
+    else ok (core.result.Result.Err Error.BadTarget)
   else ok (core.result.Result.Err Error.BadSlug)
+
+/-- [h5i_app_shortener_kernel::shorten]:
+    Source: 'kernel/src/lib.rs', lines 179:0-181:1 -/
+def shorten
+  (user : Std.U64) (s : Snapshot) (slug : alloc.vec.Vec Std.U8)
+  (target : alloc.vec.Vec Std.U8) :
+  Result (core.result.Result ((alloc.vec.Vec Write) × Reply) Error)
+  := do
+  let v ← alloc.vec.CloneVec.clone core.clone.CloneU8 slug
+  put_new user s v target
 
 /-- [h5i_app_shortener_kernel::shorten_generated]:
     Source: 'kernel/src/lib.rs', lines 183:0-185:1 -/
