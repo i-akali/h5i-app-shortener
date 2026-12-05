@@ -18,4 +18,4 @@ lean_lib Generated where
 
 -- Hand-written specs and proofs.
 @[default_target] lean_lib Proofs where
-  roots := #[`Spec, `Commands, `Theorems, `Apply, `Storage]
+  roots := #[`Spec, `Commands, `Theorems, `Apply, `Storage, `Scenario]
