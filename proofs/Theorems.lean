@@ -74,6 +74,23 @@ theorem writes_of (a : Principal) (s : Snapshot) (c : Command) ws r
   | ListMine =>
     exact .inl (post_of_ok (list_mine_spec a.user s) h ws r rfl).1
 
+/-! ## Never crashes -/
+
+/-- No command makes the kernel fail: no panic, overflow or bad index. -/
+theorem transition_total (a : Principal) (s : Snapshot) (c : Command) :
+    ∃ r, transition a s c = ok r := by
+  cases c <;> simp only [transition]
+  · exact ok_of (shorten_spec _ _ _ _)   -- Shorten
+  · exact ok_of (shorten_generated_spec _ _ _ _)   -- ShortenGenerated
+  · exact ok_of (retarget_spec _ _ _ _)   -- Retarget
+  · exact ok_of (delete_spec _ _ _)     -- Delete
+  · exact ok_of (resolve_spec _ _)       -- Resolve
+  · exact ok_of (list_mine_spec _ _)       -- ListMine
+
+/-- Panic freedom, as `H5iAppLib.Obligation.PanicFree` states it. -/
+theorem panic_free : H5iAppLib.Obligation.PanicFree transition :=
+  H5iAppLib.Obligation.panicFree_of_total transition_total
+
 /-! ## Permissions (AUTH-01, AUTH-02) -/
 
 /-- The policy allows every write of a successful command, judged against the

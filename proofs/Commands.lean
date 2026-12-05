@@ -102,6 +102,71 @@ theorem https_iff (l : List U8) : https <+: l ↔ ∃ h : 8 ≤ l.length,
     step* <;> (repeat' (first | step | split | simp only [bind_ok] at *)) <;>
       (try simp only [FoldStep]) <;> (try simp_all) <;> scalar_tac
 
+/-! ## Generated slugs: 1 to 13 base-36 digits -/
+
+@[step] theorem digit_spec (d : U64) (h : d.val < 36) : digit d ⦃ _ => True ⦄ := by
+  unfold digit
+  step*
+
+/-- One more digit: the length stays at most 13, and the bound carries over. -/
+theorem step_bound (m k : Nat) (hm : 0 < m) (h : m * 36 ^ k < 36 ^ 13) :
+    k + 1 ≤ 13 ∧ (m / 36) * 36 ^ (k + 1) < 36 ^ 13 := by
+  constructor
+  · have h' : 36 ^ k < 36 ^ 13 := Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_left _ hm) h
+    have := (Nat.pow_lt_pow_iff_right (by norm_num : 1 < 36)).1 h'
+    omega
+  · calc (m / 36) * 36 ^ (k + 1) = (m / 36 * 36) * 36 ^ k := by ring
+      _ ≤ m * 36 ^ k := Nat.mul_le_mul_right _ (Nat.div_mul_le_self m 36)
+      _ < 36 ^ 13 := h
+
+/-- The first loop pushes one digit per step while `n > 0`. `n` shrinks, so it
+stops, and `n * 36 ^ length < 36 ^ 13` keeps the length at most 13. -/
+theorem encode_slug_loop0_spec (rev : alloc.vec.Vec U8) (n : U64)
+    (h1 : 1 ≤ rev.length) (h2 : n.val * 36 ^ rev.length < 36 ^ 13) (h3 : rev.length ≤ 13) :
+    encode_slug_loop0 rev n ⦃ v => 1 ≤ v.length ∧ v.length ≤ 13 ⦄ := by
+  unfold encode_slug_loop0
+  apply loop.spec_decr_nat (measure := fun (x : alloc.vec.Vec U8 × U64) => x.2.val)
+    (inv := fun x => 1 ≤ x.1.length ∧ x.2.val * 36 ^ x.1.length < 36 ^ 13 ∧ x.1.length ≤ 13)
+  · rintro ⟨r, m⟩ ⟨hr1, hr2, hr3⟩
+    simp only at hr1 hr2 hr3
+    unfold encode_slug_loop0.body
+    have hb := step_bound m.val r.length
+    step*
+    have hm : 0 < m.val := by scalar_tac
+    obtain ⟨hk, hlt⟩ := hb hm hr2
+    have hl : rev1.length = r.length + 1 := by simp [rev1_post]
+    rw [hl, n1_post]
+    exact ⟨by omega, hlt, hk, by omega⟩
+  · exact ⟨h1, h2, h3⟩
+
+/-- The second loop copies `rev` backwards: the result is as long as `rev`. -/
+theorem encode_slug_loop1_spec (rev out : alloc.vec.Vec U8) (i : Usize)
+    (h1 : i.val ≤ rev.length) (h2 : out.length + i.val = rev.length) :
+    encode_slug_loop1 rev out i ⦃ v => v.length = rev.length ⦄ := by
+  unfold encode_slug_loop1
+  apply loop.spec_decr_nat (measure := fun (x : alloc.vec.Vec U8 × Usize) => x.2.val)
+    (inv := fun x => x.2.val ≤ rev.length ∧ x.1.length + x.2.val = rev.length)
+  · rintro ⟨o, j⟩ ⟨hj1, hj2⟩
+    simp only at hj1 hj2
+    unfold encode_slug_loop1.body
+    step*
+    have hl : out1.length = o.length + 1 := by simp [out1_post]
+    rw [hl]
+    exact ⟨by omega, by omega, by omega⟩
+  · exact ⟨h1, h2⟩
+
+/-- A generated slug has 1 to 13 bytes, so it is always a valid slug. -/
+theorem encode_slug_spec (seed : U64) : encode_slug seed ⦃ v => 1 ≤ v.length ∧ v.length ≤ 13 ⦄ := by
+  unfold encode_slug
+  step*
+  have hr : rev.length = 1 := by simp [rev_post]
+  have hn : n.val * 36 ^ rev.length < 36 ^ 13 := by
+    have : seed.val ≤ 18446744073709551615 := by scalar_tac
+    rw [hr, n_post]; norm_num; omega
+  step with encode_slug_loop0_spec rev n (by omega) hn (by omega) as ⟨rev1, hv1, hv2⟩
+  step with encode_slug_loop1_spec rev1 (alloc.vec.Vec.new U8) rev1.len (by simp) (by simp) as ⟨v, hv⟩
+  omega
+
 /-- Below the maximum, one more click fits. -/
 theorem succ_le_max (x : U64) (h : ¬x = core.num.U64.MAX) : x.val + 1 ≤ U64.max := by
   have hv : x.val ≠ core.num.U64.MAX.val := fun e => h ((u64_val_eq _ _).1 e)
@@ -158,6 +223,20 @@ theorem shorten_generated_ok (u : U64) (s : Snapshot) (seed : U64) (t : alloc.ve
   unfold shorten_generated at h
   obtain ⟨slug, -, hp⟩ := bind_eq_ok.1 h
   exact ⟨slug, post_of_ok (put_new_spec u s slug t) hp ws rep rfl⟩
+
+/-- With a valid slug, `put_new` never refuses with `BadSlug`. -/
+theorem put_new_slug_ok (u : U64) (s : Snapshot) (slug t : alloc.vec.Vec U8) (hs : slugOk slug.val) :
+    put_new u s slug t ⦃ r => r ≠ .Err .BadSlug ⦄ := by
+  unfold put_new
+  step*
+
+/-- `ShortenGenerated` never crashes, and never refuses with `BadSlug`: the
+slug it makes is always valid. -/
+theorem shorten_generated_spec (u : U64) (s : Snapshot) (seed : U64) (t : alloc.vec.Vec U8) :
+    shorten_generated u s seed t ⦃ r => r ≠ .Err .BadSlug ⦄ := by
+  unfold shorten_generated
+  step with encode_slug_spec seed as ⟨v, hv1, hv2⟩
+  exact put_new_slug_ok u s v t ⟨by simp at hv1; omega, by simp at hv2; omega⟩
 
 /-- The owner points an existing link somewhere else; owner and clicks stay. -/
 theorem retarget_spec (u : U64) (s : Snapshot) (slug t : alloc.vec.Vec U8) :

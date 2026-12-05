@@ -23,3 +23,7 @@ theorems = [
     "h5i_app_shortener_kernel.Theorems.target_kept",          # RES-01
     "h5i_app_shortener_kernel.Theorems.list_mine_exact",      # LIST-01
 ]
+
+[obligations]
+# `check` requires exactly `H5iAppLib.Obligation.PanicFree` of the kernel's `transition`.
+panic-free = "h5i_app_shortener_kernel.Theorems.panic_free"
