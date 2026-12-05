@@ -22,6 +22,7 @@ theorems = [
     "h5i_app_shortener_kernel.Theorems.gone_after_delete",    # RES-01
     "h5i_app_shortener_kernel.Theorems.target_kept",          # RES-01
     "h5i_app_shortener_kernel.Theorems.list_mine_exact",      # LIST-01
+    "h5i_app_shortener_kernel.Storage.db_inv",                # INV-01, INV-03 on PostgreSQL
 ]
 
 [obligations]
