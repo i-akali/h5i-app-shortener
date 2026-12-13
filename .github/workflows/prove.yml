@@ -1,0 +1,53 @@
+# On every push: build and test the Rust, then `h5i app prove` (extract the
+# kernel to Lean and gate every proof). Tools are pinned to h5i v0.5.6, the
+# release the kernel and lakefile depend on.
+name: prove
+
+on:
+  push:
+  pull_request:
+
+env:
+  H5I_VERSION: v0.5.6
+  # The Aeneas commit h5i v0.5.6 extracts with (proofs/lakefile.lean pins the same).
+  AENEAS_REV: b86120db3183b0107eb5f2637b11c424cd06ef1c
+
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - run: cargo build --workspace --all-targets --locked
+      - run: cargo test --workspace --locked
+
+      - name: Install h5i
+        run: |
+          curl -fsSL --retry 3 --retry-delay 10 https://h5i.dev/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install elan and the pinned Lean toolchain
+        run: |
+          curl -fsSL --retry 3 --retry-delay 10 \
+            https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat proofs/lean-toolchain)"
+
+      - name: Install Charon and Aeneas at the pinned commit
+        run: |
+          curl -fsSL --retry 3 --retry-delay 10 -o "$RUNNER_TEMP/install-aeneas.sh" \
+            "https://raw.githubusercontent.com/h5i-dev/h5i/$H5I_VERSION/scripts/app/install-aeneas.sh"
+          bash "$RUNNER_TEMP/install-aeneas.sh" "$RUNNER_TEMP/aeneas" >> "$GITHUB_PATH"
+
+      # Aeneas, Mathlib and the other Lake packages, shared across runs.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/h5i/lake
+          key: lake-${{ hashFiles('proofs/lean-toolchain', 'proofs/lakefile.lean', 'proofs/lake-manifest.json') }}
+
+      - run: h5i app doctor
+      - run: h5i app prove

@@ -1,0 +1,1303 @@
+{
+  "version": 1,
+  "title": "Link shortener",
+  "description": "A link shortener with one shared set of slugs: anyone shortens a link under a free slug or a generated one, only its owner retargets or deletes it, and anyone follows it with GET /{slug}, which counts a click. Slugs stay unique on PostgreSQL for every order in which commands commit.",
+  "author": "i-akali (drafted with Claude; review before relying on it)",
+  "exclusions": [
+    "Who the caller really is: tokens, secret handling and the mapping from token to Principal are shell conditions.",
+    "Acceptance in general: the command lemmas say what an accepted command writes, not that every valid command is accepted. Acceptance is shown only for the concrete Scenario run.",
+    "Concurrency is not modeled in Lean: uniqueness under concurrent requests rests on PostgreSQL running each command in its own SERIALIZABLE transaction.",
+    "JSON decoding, HTTP status codes, the 302 redirect, idempotent retry replies and the health endpoint are unverified shell code.",
+    "The randomness of generated slugs is not proven; only that every seed gives a valid slug.",
+    "Rows written or migrated outside the kernel are not in the modeled reachable set.",
+    "Faithfulness of the compiled Rust to its Aeneas translation, real PostgreSQL behavior, durability and deployment are trusted.",
+    "Read confidentiality is not modeled: Resolve answers anyone, and ListMine is only proven to return the caller's own links."
+  ],
+  "nodes": [
+    {
+      "id": "inv-01",
+      "kind": "guarantee",
+      "title": "INV-01: Slugs are unique",
+      "description": "In every state reachable from no links by accepted commands, no two links share a slug. Proven for every order in which commands commit, assuming each runs in its own SERIALIZABLE transaction."
+    },
+    {
+      "id": "inv-02",
+      "kind": "guarantee",
+      "title": "INV-02: A link's owner never changes",
+      "description": "Across any accepted command, a link that exists before and after with the same slug keeps its owner."
+    },
+    {
+      "id": "inv-03",
+      "kind": "guarantee",
+      "title": "INV-03: Slugs and targets are valid",
+      "description": "In every reachable state, every slug has 1 to 32 bytes and every target has at most 2048 bytes and starts with http:// or https://."
+    },
+    {
+      "id": "inv-04",
+      "kind": "guarantee",
+      "title": "INV-04: Clicks never go down",
+      "description": "Across any accepted command, a link's click count does not decrease. Resolve adds one, stopping at the largest u64."
+    },
+    {
+      "id": "auth-01",
+      "kind": "guarantee",
+      "title": "AUTH-01: Only the owner retargets a link",
+      "description": "Every link write of an accepted command is a new link by the caller under a free slug, a new target for a link the caller owns (owner and clicks kept), or one more click. A retarget of x leaves every link with another slug unchanged."
+    },
+    {
+      "id": "auth-02",
+      "kind": "guarantee",
+      "title": "AUTH-02: Only the owner deletes a link",
+      "description": "An accepted delete removes an existing link that the caller owns, and leaves every link with another slug unchanged."
+    },
+    {
+      "id": "res-01",
+      "kind": "guarantee",
+      "title": "RES-01: Resolve returns the latest target",
+      "description": "Resolve x replies with the target of the link under x, or not_found when there is none. After an accepted Shorten or Retarget of x to t the link under x has target t, after a Delete of x there is none, and every other command keeps existing targets."
+    },
+    {
+      "id": "list-01",
+      "kind": "guarantee",
+      "title": "LIST-01: ListMine is exactly the caller's links",
+      "description": "ListMine replies with the links whose owner is the caller, and nobody else's."
+    },
+    {
+      "id": "pf-01",
+      "kind": "guarantee",
+      "title": "The kernel never panics",
+      "description": "transition returns for every caller, state and command: no panic, overflow or bad index. A generated slug always has 1 to 13 bytes, so ShortenGenerated never refuses with bad_slug."
+    },
+    {
+      "id": "t-reachable-inv",
+      "kind": "theorem",
+      "title": "Reachable states satisfy Inv",
+      "description": "By induction over Reachable: Inv holds for no links, and inv_preserved keeps it.",
+      "symbol": "h5i_app_shortener_kernel.Theorems.reachable_inv",
+      "sources": [
+        {
+          "path": "proofs/Theorems.lean",
+          "anchor": "theorem reachable_inv",
+          "digest": "10b1e2e4742a92ffdd034be986ec39bb45109f22c3d7c241509481e036cf170a"
+        }
+      ]
+    },
+    {
+      "id": "t-inv-preserved",
+      "kind": "theorem",
+      "title": "Accepted commands keep Inv",
+      "description": "If Inv holds before an accepted command, it holds after applyAll of its writes.",
+      "symbol": "h5i_app_shortener_kernel.Theorems.inv_preserved",
+      "sources": [
+        {
+          "path": "proofs/Theorems.lean",
+          "anchor": "theorem inv_preserved",
+          "digest": "10b1e2e4742a92ffdd034be986ec39bb45109f22c3d7c241509481e036cf170a"
+        }
+      ]
+    },
+    {
+      "id": "t-writes-of",
+      "kind": "theorem",
+      "title": "What a successful command writes",
+      "description": "A successful command writes nothing, a new link, a retarget, a delete or a click. The other theorems split on these five cases.",
+      "symbol": "h5i_app_shortener_kernel.Theorems.writes_of",
+      "sources": [
+        {
+          "path": "proofs/Theorems.lean",
+          "anchor": "theorem writes_of",
+          "digest": "10b1e2e4742a92ffdd034be986ec39bb45109f22c3d7c241509481e036cf170a"
+        }
+      ]
+    },
+    {
+      "id": "t-kept",
+      "kind": "theorem",
+      "title": "Owner kept, clicks not lowered",
+      "description": "A link present before and after an accepted command keeps its owner, and its clicks do not decrease.",
+      "symbol": "h5i_app_shortener_kernel.Theorems.kept",
+      "sources": [
+        {
+          "path": "proofs/Theorems.lean",
+          "anchor": "theorem kept",
+          "digest": "10b1e2e4742a92ffdd034be986ec39bb45109f22c3d7c241509481e036cf170a"
+        }
+      ]
+    },
+    {
+      "id": "t-owner-kept",
+      "kind": "theorem",
+      "title": "owner_kept",
+      "description": "INV-02 from kept.",
+      "symbol": "h5i_app_shortener_kernel.Theorems.owner_kept",
+      "sources": [
+        {
+          "path": "proofs/Theorems.lean",
+          "anchor": "theorem owner_kept",
+          "digest": "10b1e2e4742a92ffdd034be986ec39bb45109f22c3d7c241509481e036cf170a"
+        }
+      ]
+    },
+    {
+      "id": "t-clicks-kept",
+      "kind": "theorem",
+      "title": "clicks_kept",
+      "description": "INV-04 from kept.",
+      "symbol": "h5i_app_shortener_kernel.Theorems.clicks_kept",
+      "sources": [
+        {
+          "path": "proofs/Theorems.lean",
+          "anchor": "theorem clicks_kept",
+          "digest": "10b1e2e4742a92ffdd034be986ec39bb45109f22c3d7c241509481e036cf170a"
+        }
+      ]
+    },
+    {
+      "id": "t-authorized",
+      "kind": "theorem",
+      "title": "Every write is allowed by the policy",
+      "description": "Every write of an accepted command is allowed for the caller in the pre-state.",
+      "symbol": "h5i_app_shortener_kernel.Theorems.authorized",
+      "sources": [
+        {
+          "path": "proofs/Theorems.lean",
+          "anchor": "theorem authorized",
+          "digest": "10b1e2e4742a92ffdd034be986ec39bb45109f22c3d7c241509481e036cf170a"
+        }
+      ]
+    },
+    {
+      "id": "t-authorized-reachable",
+      "kind": "theorem",
+      "title": "authorized on reachable states",
+      "description": "authorized, stated for reachable states.",
+      "symbol": "h5i_app_shortener_kernel.Theorems.authorized_reachable",
+      "sources": [
+        {
+          "path": "proofs/Theorems.lean",
+          "anchor": "theorem authorized_reachable",
+          "digest": "10b1e2e4742a92ffdd034be986ec39bb45109f22c3d7c241509481e036cf170a"
+        }
+      ]
+    },
+    {
+      "id": "t-others-unchanged",
+      "kind": "theorem",
+      "title": "Other links are left alone",
+      "description": "An accepted Retarget or Delete of x leaves every link with a slug other than x exactly as it was.",
+      "symbol": "h5i_app_shortener_kernel.Theorems.others_unchanged",
+      "sources": [
+        {
+          "path": "proofs/Theorems.lean",
+          "anchor": "theorem others_unchanged",
+          "digest": "10b1e2e4742a92ffdd034be986ec39bb45109f22c3d7c241509481e036cf170a"
+        }
+      ]
+    },
+    {
+      "id": "t-resolve-reply",
+      "kind": "theorem",
+      "title": "What Resolve replies",
+      "description": "Resolve x replies with the target of the link under x, or refuses with not_found.",
+      "symbol": "h5i_app_shortener_kernel.Theorems.resolve_reply",
+      "sources": [
+        {
+          "path": "proofs/Theorems.lean",
+          "anchor": "theorem resolve_reply",
+          "digest": "10b1e2e4742a92ffdd034be986ec39bb45109f22c3d7c241509481e036cf170a"
+        }
+      ]
+    },
+    {
+      "id": "t-target-after-put",
+      "kind": "theorem",
+      "title": "Target after Shorten or Retarget",
+      "description": "After an accepted Shorten or Retarget of x to t, the link under x has target t.",
+      "symbol": "h5i_app_shortener_kernel.Theorems.target_after_put",
+      "sources": [
+        {
+          "path": "proofs/Theorems.lean",
+          "anchor": "theorem target_after_put",
+          "digest": "10b1e2e4742a92ffdd034be986ec39bb45109f22c3d7c241509481e036cf170a"
+        }
+      ]
+    },
+    {
+      "id": "t-gone-after-delete",
+      "kind": "theorem",
+      "title": "No link after Delete",
+      "description": "After an accepted Delete of x, there is no link under x.",
+      "symbol": "h5i_app_shortener_kernel.Theorems.gone_after_delete",
+      "sources": [
+        {
+          "path": "proofs/Theorems.lean",
+          "anchor": "theorem gone_after_delete",
+          "digest": "10b1e2e4742a92ffdd034be986ec39bb45109f22c3d7c241509481e036cf170a"
+        }
+      ]
+    },
+    {
+      "id": "t-target-kept",
+      "kind": "theorem",
+      "title": "Other commands keep targets",
+      "description": "Every accepted command but Retarget keeps the target of every existing link.",
+      "symbol": "h5i_app_shortener_kernel.Theorems.target_kept",
+      "sources": [
+        {
+          "path": "proofs/Theorems.lean",
+          "anchor": "theorem target_kept",
+          "digest": "10b1e2e4742a92ffdd034be986ec39bb45109f22c3d7c241509481e036cf170a"
+        }
+      ]
+    },
+    {
+      "id": "t-list-mine-exact",
+      "kind": "theorem",
+      "title": "ListMine is exactly the caller's links",
+      "description": "The reply of ListMine is the caller's links, filtered from the state.",
+      "symbol": "h5i_app_shortener_kernel.Theorems.list_mine_exact",
+      "sources": [
+        {
+          "path": "proofs/Theorems.lean",
+          "anchor": "theorem list_mine_exact",
+          "digest": "10b1e2e4742a92ffdd034be986ec39bb45109f22c3d7c241509481e036cf170a"
+        }
+      ]
+    },
+    {
+      "id": "t-panic-free",
+      "kind": "theorem",
+      "title": "Panic freedom",
+      "description": "H5iAppLib.Obligation.PanicFree transition, from transition_total.",
+      "symbol": "h5i_app_shortener_kernel.Theorems.panic_free",
+      "sources": [
+        {
+          "path": "proofs/Theorems.lean",
+          "anchor": "theorem panic_free",
+          "digest": "10b1e2e4742a92ffdd034be986ec39bb45109f22c3d7c241509481e036cf170a"
+        }
+      ]
+    },
+    {
+      "id": "t-encode-slug",
+      "kind": "theorem",
+      "title": "Generated slugs have 1 to 13 bytes",
+      "description": "Both loops of encode_slug stop, and the result has 1 to 13 bytes.",
+      "symbol": "h5i_app_shortener_kernel.Commands.encode_slug_spec",
+      "sources": [
+        {
+          "path": "proofs/Commands.lean",
+          "anchor": "theorem encode_slug_spec",
+          "digest": "366e60d64811c41f765b041ac084acc97aacf2e6efeb3a5da3cff9d56f86cb01"
+        }
+      ]
+    },
+    {
+      "id": "t-is-http",
+      "kind": "theorem",
+      "title": "is_http means starts with http:// or https://",
+      "description": "The byte-by-byte check of is_http is exactly the prefix condition of targetOk.",
+      "symbol": "h5i_app_shortener_kernel.Commands.is_http_spec",
+      "sources": [
+        {
+          "path": "proofs/Commands.lean",
+          "anchor": "theorem is_http_spec",
+          "digest": "366e60d64811c41f765b041ac084acc97aacf2e6efeb3a5da3cff9d56f86cb01"
+        }
+      ]
+    },
+    {
+      "id": "t-shorten-spec",
+      "kind": "theorem",
+      "title": "Shorten: what it writes",
+      "description": "What an accepted Shorten writes, and the facts that made it succeed.",
+      "symbol": "h5i_app_shortener_kernel.Commands.shorten_spec",
+      "sources": [
+        {
+          "path": "proofs/Commands.lean",
+          "anchor": "theorem shorten_spec",
+          "digest": "366e60d64811c41f765b041ac084acc97aacf2e6efeb3a5da3cff9d56f86cb01"
+        }
+      ]
+    },
+    {
+      "id": "t-retarget-spec",
+      "kind": "theorem",
+      "title": "Retarget: what it writes",
+      "description": "What an accepted Retarget writes, and the facts that made it succeed.",
+      "symbol": "h5i_app_shortener_kernel.Commands.retarget_spec",
+      "sources": [
+        {
+          "path": "proofs/Commands.lean",
+          "anchor": "theorem retarget_spec",
+          "digest": "366e60d64811c41f765b041ac084acc97aacf2e6efeb3a5da3cff9d56f86cb01"
+        }
+      ]
+    },
+    {
+      "id": "t-delete-spec",
+      "kind": "theorem",
+      "title": "Delete: what it writes",
+      "description": "What an accepted Delete writes, and the facts that made it succeed.",
+      "symbol": "h5i_app_shortener_kernel.Commands.delete_spec",
+      "sources": [
+        {
+          "path": "proofs/Commands.lean",
+          "anchor": "theorem delete_spec",
+          "digest": "366e60d64811c41f765b041ac084acc97aacf2e6efeb3a5da3cff9d56f86cb01"
+        }
+      ]
+    },
+    {
+      "id": "t-resolve-spec",
+      "kind": "theorem",
+      "title": "Resolve: what it writes",
+      "description": "What an accepted Resolve writes, and the facts that made it succeed.",
+      "symbol": "h5i_app_shortener_kernel.Commands.resolve_spec",
+      "sources": [
+        {
+          "path": "proofs/Commands.lean",
+          "anchor": "theorem resolve_spec",
+          "digest": "366e60d64811c41f765b041ac084acc97aacf2e6efeb3a5da3cff9d56f86cb01"
+        }
+      ]
+    },
+    {
+      "id": "t-list-mine-spec",
+      "kind": "theorem",
+      "title": "ListMine: what it writes",
+      "description": "What an accepted ListMine writes, and the facts that made it succeed.",
+      "symbol": "h5i_app_shortener_kernel.Commands.list_mine_spec",
+      "sources": [
+        {
+          "path": "proofs/Commands.lean",
+          "anchor": "theorem list_mine_spec",
+          "digest": "366e60d64811c41f765b041ac084acc97aacf2e6efeb3a5da3cff9d56f86cb01"
+        }
+      ]
+    },
+    {
+      "id": "t-apply-spec",
+      "kind": "theorem",
+      "title": "apply computes applyAll",
+      "description": "The kernel's apply, which the server runs, computes Spec.applyAll.",
+      "symbol": "h5i_app_shortener_kernel.ApplyProofs.apply_spec",
+      "sources": [
+        {
+          "path": "proofs/Apply.lean",
+          "anchor": "theorem apply_spec",
+          "digest": "bdc4570a38397306a0b644a6fed8e6ccc6d6dd95c518fdb70bd5305f80de7f0f"
+        }
+      ]
+    },
+    {
+      "id": "t-stored",
+      "kind": "theorem",
+      "title": "The store holds what apply computes",
+      "description": "The SQL of sql_writes leaves the database holding the rows of the state applyAll computes, and a load decodes to it up to row order.",
+      "symbol": "h5i_app_shortener_kernel.Storage.stored",
+      "sources": [
+        {
+          "path": "proofs/Storage.lean",
+          "anchor": "theorem stored",
+          "digest": "644a102112e658fe10a7d010d37efb7b74c62c1904f2a0ab2a6f6fb3020ffb9b"
+        }
+      ]
+    },
+    {
+      "id": "t-db-inv",
+      "kind": "theorem",
+      "title": "Inv holds on PostgreSQL",
+      "description": "Accepted commands interleaved with other tenants' commits leave a database state satisfying Inv, and every snapshot a later load decodes satisfies it.",
+      "symbol": "h5i_app_shortener_kernel.Storage.db_inv",
+      "sources": [
+        {
+          "path": "proofs/Storage.lean",
+          "anchor": "theorem db_inv",
+          "digest": "644a102112e658fe10a7d010d37efb7b74c62c1904f2a0ab2a6f6fb3020ffb9b"
+        }
+      ]
+    },
+    {
+      "id": "t-s1-reachable",
+      "kind": "theorem",
+      "title": "Scenario: Alice's link is reachable",
+      "description": "From no links, Alice's Shorten docs http://a is accepted, so the state with her link is reachable.",
+      "symbol": "h5i_app_shortener_kernel.Scenario.s1_reachable",
+      "sources": [
+        {
+          "path": "proofs/Scenario.lean",
+          "anchor": "theorem s1_reachable",
+          "digest": "1b28f35bea0f5fef271085c0857bb62ed07977d0765c3fdc51fab50c4dbcd3ea"
+        }
+      ]
+    },
+    {
+      "id": "t-bob-cannot-retarget",
+      "kind": "theorem",
+      "title": "Scenario: Bob cannot retarget",
+      "description": "In that state, Bob's Retarget of docs is refused with Forbidden.",
+      "symbol": "h5i_app_shortener_kernel.Scenario.bob_cannot_retarget",
+      "sources": [
+        {
+          "path": "proofs/Scenario.lean",
+          "anchor": "theorem bob_cannot_retarget",
+          "digest": "1b28f35bea0f5fef271085c0857bb62ed07977d0765c3fdc51fab50c4dbcd3ea"
+        }
+      ]
+    },
+    {
+      "id": "t-slug-taken",
+      "kind": "theorem",
+      "title": "Scenario: a taken slug is refused",
+      "description": "In that state, Bob's Shorten of docs is refused with SlugTaken.",
+      "symbol": "h5i_app_shortener_kernel.Scenario.slug_taken",
+      "sources": [
+        {
+          "path": "proofs/Scenario.lean",
+          "anchor": "theorem slug_taken",
+          "digest": "1b28f35bea0f5fef271085c0857bb62ed07977d0765c3fdc51fab50c4dbcd3ea"
+        }
+      ]
+    },
+    {
+      "id": "s-allowed",
+      "kind": "specification",
+      "title": "Permission policy",
+      "description": "allowed s u w: a new link by u under a free slug with 0 clicks and a valid slug and target; a retarget of a link u owns, keeping owner and clicks; a click by anyone, changing only the count; a delete of a link u owns.",
+      "symbol": "h5i_app_shortener_kernel.Spec.allowed",
+      "sources": [
+        {
+          "path": "proofs/Spec.lean",
+          "anchor": "def allowed",
+          "digest": "f229985a2cf286a6f344791168772b37c055c0436d449838a61f0d829d143406"
+        }
+      ]
+    },
+    {
+      "id": "s-inv",
+      "kind": "specification",
+      "title": "Invariant",
+      "description": "Inv s: slugs are distinct (slug_keys) and every link has slugOk and targetOk (valid).",
+      "symbol": "h5i_app_shortener_kernel.Spec.Inv",
+      "sources": [
+        {
+          "path": "proofs/Spec.lean",
+          "anchor": "structure Inv",
+          "digest": "f229985a2cf286a6f344791168772b37c055c0436d449838a61f0d829d143406"
+        }
+      ]
+    },
+    {
+      "id": "s-applywrite",
+      "kind": "specification",
+      "title": "What a write does",
+      "description": "PutLink replaces the link with the same slug or appends it; DelLink removes the links with that slug.",
+      "symbol": "h5i_app_shortener_kernel.Spec.applyWrite",
+      "sources": [
+        {
+          "path": "proofs/Spec.lean",
+          "anchor": "def applyWrite",
+          "digest": "f229985a2cf286a6f344791168772b37c055c0436d449838a61f0d829d143406"
+        }
+      ]
+    },
+    {
+      "id": "s-valid",
+      "kind": "specification",
+      "title": "Valid slug and target",
+      "description": "slugOk: 1 to 32 bytes. targetOk: at most 2048 bytes, starting with http:// or https://.",
+      "symbol": "h5i_app_shortener_kernel.Spec.targetOk",
+      "sources": [
+        {
+          "path": "proofs/Spec.lean",
+          "anchor": "def slugOk",
+          "digest": "f229985a2cf286a6f344791168772b37c055c0436d449838a61f0d829d143406"
+        },
+        {
+          "path": "proofs/Spec.lean",
+          "anchor": "def targetOk",
+          "digest": "f229985a2cf286a6f344791168772b37c055c0436d449838a61f0d829d143406"
+        }
+      ]
+    },
+    {
+      "id": "s-bump",
+      "kind": "specification",
+      "title": "One more click",
+      "description": "bump c = min (c + 1) U64.max.",
+      "symbol": "h5i_app_shortener_kernel.Spec.bump",
+      "sources": [
+        {
+          "path": "proofs/Spec.lean",
+          "anchor": "def bump",
+          "digest": "f229985a2cf286a6f344791168772b37c055c0436d449838a61f0d829d143406"
+        }
+      ]
+    },
+    {
+      "id": "a-reachable",
+      "kind": "assumption",
+      "title": "Reachable state",
+      "description": "The state comes from no links by commands the kernel accepted. Rows inserted or changed outside the kernel are not covered.",
+      "symbol": "h5i_app_shortener_kernel.Spec.Reachable",
+      "sources": [
+        {
+          "path": "proofs/Spec.lean",
+          "anchor": "inductive Reachable",
+          "digest": "f229985a2cf286a6f344791168772b37c055c0436d449838a61f0d829d143406"
+        }
+      ]
+    },
+    {
+      "id": "a-inv-pre",
+      "kind": "assumption",
+      "title": "Inv before the command",
+      "description": "Some theorems take Inv of the pre-state as a hypothesis; reachable_inv discharges it for reachable states."
+    },
+    {
+      "id": "a-serializable",
+      "kind": "assumption",
+      "title": "SERIALIZABLE transactions",
+      "description": "Each command runs in its own SERIALIZABLE transaction (h5i-app-pg), so concurrent commands commit in some order. Lean proves every order keeps slugs unique, not that PostgreSQL serializes correctly."
+    },
+    {
+      "id": "a-schema",
+      "kind": "assumption",
+      "title": "The database schema",
+      "description": "db_inv assumes the server's tables match the kernel's schema! (Pg.Valid, one table, the key layout).",
+      "symbol": "h5i_app_shortener_kernel.Storage.db_inv",
+      "sources": [
+        {
+          "path": "proofs/Storage.lean",
+          "anchor": "theorem db_inv",
+          "digest": "644a102112e658fe10a7d010d37efb7b74c62c1904f2a0ab2a6f6fb3020ffb9b"
+        }
+      ]
+    },
+    {
+      "id": "b-auth",
+      "kind": "boundary",
+      "title": "Authenticated caller",
+      "description": "The server verifies an HMAC bearer token and builds the Principal. The theorems quantify over every principal, so they say nothing about who holds a token.",
+      "sources": [
+        {
+          "path": "server/src/main.rs",
+          "anchor": "let auth = HmacAuth::<Shortener>::new(secret, principal);",
+          "digest": "6c796807084e237cd5bdfbdedd31a8ca8af80df19525021d2064460014ab4874"
+        },
+        {
+          "path": "server/src/lib.rs",
+          "anchor": "pub fn principal(org: u64, user: u64)",
+          "digest": "86a46b22faf2493ae9c2a122b6d264fcc6424acec28ec731427801e419dafa1b"
+        }
+      ]
+    },
+    {
+      "id": "b-redirect",
+      "kind": "boundary",
+      "title": "GET /{slug} redirect",
+      "description": "Runs Resolve as a fixed anonymous principal and answers 302 with the target as Location, or 404. Resolve never reads the caller; the HTTP response itself is unverified.",
+      "sources": [
+        {
+          "path": "server/src/lib.rs",
+          "anchor": "async fn redirect(",
+          "digest": "86a46b22faf2493ae9c2a122b6d264fcc6424acec28ec731427801e419dafa1b"
+        }
+      ]
+    },
+    {
+      "id": "b-seed",
+      "kind": "boundary",
+      "title": "Seed for generated slugs",
+      "description": "The server picks a random seed for ShortenGenerated. encode_slug_spec holds for every seed; collisions refuse with slug_taken.",
+      "sources": [
+        {
+          "path": "server/src/lib.rs",
+          "anchor": "fn random_seed() -> u64",
+          "digest": "86a46b22faf2493ae9c2a122b6d264fcc6424acec28ec731427801e419dafa1b"
+        }
+      ]
+    },
+    {
+      "id": "b-json",
+      "kind": "boundary",
+      "title": "JSON and status codes",
+      "description": "Decoding commands, encoding replies and mapping refusals to HTTP status codes is unverified shell code.",
+      "sources": [
+        {
+          "path": "server/src/lib.rs",
+          "anchor": "enum CommandJson",
+          "digest": "86a46b22faf2493ae9c2a122b6d264fcc6424acec28ec731427801e419dafa1b"
+        },
+        {
+          "path": "server/src/lib.rs",
+          "anchor": "fn encode_error(e: &k::Error)",
+          "digest": "86a46b22faf2493ae9c2a122b6d264fcc6424acec28ec731427801e419dafa1b"
+        }
+      ]
+    },
+    {
+      "id": "b-engine",
+      "kind": "boundary",
+      "title": "Engine and PostgreSQL",
+      "description": "h5i-app-pg loads the snapshot, runs transition and commits the writes in one SERIALIZABLE transaction, and replays stored replies on retry. Real PostgreSQL behavior is trusted.",
+      "sources": [
+        {
+          "path": "server/src/lib.rs",
+          "anchor": "impl Store<Shortener> for LinkStore",
+          "digest": "86a46b22faf2493ae9c2a122b6d264fcc6424acec28ec731427801e419dafa1b"
+        }
+      ]
+    },
+    {
+      "id": "b-tenant",
+      "kind": "boundary",
+      "title": "One shared tenant",
+      "description": "Every caller maps to the same tenant, so all users share one set of slugs.",
+      "sources": [
+        {
+          "path": "server/src/lib.rs",
+          "anchor": "fn tenant(_actor: &k::Principal) -> TenantId",
+          "digest": "86a46b22faf2493ae9c2a122b6d264fcc6424acec28ec731427801e419dafa1b"
+        }
+      ]
+    },
+    {
+      "id": "b-extraction",
+      "kind": "boundary",
+      "title": "Rust to Lean translation",
+      "description": "The proofs are about the Lean that Charon and Aeneas extract from kernel/src/lib.rs. The faithfulness of that translation and of the Rust compiler is trusted."
+    },
+    {
+      "id": "i-transition",
+      "kind": "implementation",
+      "title": "transition",
+      "description": "Dispatches each Command to its function.",
+      "sources": [
+        {
+          "path": "kernel/src/lib.rs",
+          "anchor": "pub fn transition(actor: &Principal",
+          "digest": "4e7c7a5e4164b25e33699815cfaed38e9f4b96c9cfeaa9b0d0667d600c60e85e"
+        }
+      ]
+    },
+    {
+      "id": "i-put-new",
+      "kind": "implementation",
+      "title": "put_new",
+      "description": "Shared by both ways of shortening: checks the slug, the target and that the slug is free, then writes the new link.",
+      "sources": [
+        {
+          "path": "kernel/src/lib.rs",
+          "anchor": "fn put_new(user: u64",
+          "digest": "4e7c7a5e4164b25e33699815cfaed38e9f4b96c9cfeaa9b0d0667d600c60e85e"
+        }
+      ]
+    },
+    {
+      "id": "i-retarget",
+      "kind": "implementation",
+      "title": "retarget",
+      "description": "Checks the target, finds the link, refuses unless the caller owns it, and writes the new target with owner and clicks kept.",
+      "sources": [
+        {
+          "path": "kernel/src/lib.rs",
+          "anchor": "fn retarget(user: u64",
+          "digest": "4e7c7a5e4164b25e33699815cfaed38e9f4b96c9cfeaa9b0d0667d600c60e85e"
+        }
+      ]
+    },
+    {
+      "id": "i-delete",
+      "kind": "implementation",
+      "title": "delete",
+      "description": "Finds the link and deletes it only for its owner.",
+      "sources": [
+        {
+          "path": "kernel/src/lib.rs",
+          "anchor": "fn delete(user: u64",
+          "digest": "4e7c7a5e4164b25e33699815cfaed38e9f4b96c9cfeaa9b0d0667d600c60e85e"
+        }
+      ]
+    },
+    {
+      "id": "i-resolve",
+      "kind": "implementation",
+      "title": "resolve",
+      "description": "Finds the link, replies with its target and writes one more click, stopping at u64::MAX.",
+      "sources": [
+        {
+          "path": "kernel/src/lib.rs",
+          "anchor": "fn resolve(s: &Snapshot",
+          "digest": "4e7c7a5e4164b25e33699815cfaed38e9f4b96c9cfeaa9b0d0667d600c60e85e"
+        }
+      ]
+    },
+    {
+      "id": "i-list-mine",
+      "kind": "implementation",
+      "title": "list_mine",
+      "description": "Collects the caller's links; writes nothing.",
+      "sources": [
+        {
+          "path": "kernel/src/lib.rs",
+          "anchor": "fn list_mine(user: u64",
+          "digest": "4e7c7a5e4164b25e33699815cfaed38e9f4b96c9cfeaa9b0d0667d600c60e85e"
+        }
+      ]
+    },
+    {
+      "id": "i-encode-slug",
+      "kind": "implementation",
+      "title": "encode_slug",
+      "description": "Writes a seed in base 36.",
+      "sources": [
+        {
+          "path": "kernel/src/lib.rs",
+          "anchor": "pub fn encode_slug(seed: u64)",
+          "digest": "4e7c7a5e4164b25e33699815cfaed38e9f4b96c9cfeaa9b0d0667d600c60e85e"
+        }
+      ]
+    },
+    {
+      "id": "i-is-http",
+      "kind": "implementation",
+      "title": "is_http",
+      "description": "Checks http:// or https:// byte by byte.",
+      "sources": [
+        {
+          "path": "kernel/src/lib.rs",
+          "anchor": "fn is_http(t: &Text)",
+          "digest": "4e7c7a5e4164b25e33699815cfaed38e9f4b96c9cfeaa9b0d0667d600c60e85e"
+        }
+      ]
+    },
+    {
+      "id": "i-apply-write",
+      "kind": "implementation",
+      "title": "apply_write",
+      "description": "What one write does to the snapshot; schema! builds apply from it.",
+      "sources": [
+        {
+          "path": "kernel/src/lib.rs",
+          "anchor": "fn apply_write(s: &mut Snapshot, w: Write)",
+          "digest": "4e7c7a5e4164b25e33699815cfaed38e9f4b96c9cfeaa9b0d0667d600c60e85e"
+        }
+      ]
+    },
+    {
+      "id": "i-rpc",
+      "kind": "implementation",
+      "title": "POST /rpc",
+      "description": "h5i-app-http's route: authenticates the caller, decodes the command and runs it on the engine.",
+      "sources": [
+        {
+          "path": "server/src/main.rs",
+          "anchor": ".merge(rpc_router(app))",
+          "digest": "6c796807084e237cd5bdfbdedd31a8ca8af80df19525021d2064460014ab4874"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "inv-01",
+      "to": "t-reachable-inv",
+      "kind": "proved by",
+      "view": "proof"
+    },
+    {
+      "from": "inv-01",
+      "to": "t-db-inv",
+      "kind": "proved by",
+      "view": "proof"
+    },
+    {
+      "from": "inv-02",
+      "to": "t-owner-kept",
+      "kind": "proved by",
+      "view": "proof"
+    },
+    {
+      "from": "inv-03",
+      "to": "t-reachable-inv",
+      "kind": "proved by",
+      "view": "proof"
+    },
+    {
+      "from": "inv-03",
+      "to": "t-is-http",
+      "kind": "proved by",
+      "view": "proof"
+    },
+    {
+      "from": "inv-04",
+      "to": "t-clicks-kept",
+      "kind": "proved by",
+      "view": "proof"
+    },
+    {
+      "from": "auth-01",
+      "to": "t-authorized-reachable",
+      "kind": "proved by",
+      "view": "proof"
+    },
+    {
+      "from": "auth-01",
+      "to": "t-others-unchanged",
+      "kind": "proved by",
+      "view": "proof"
+    },
+    {
+      "from": "auth-02",
+      "to": "t-authorized-reachable",
+      "kind": "proved by",
+      "view": "proof"
+    },
+    {
+      "from": "auth-02",
+      "to": "t-others-unchanged",
+      "kind": "proved by",
+      "view": "proof"
+    },
+    {
+      "from": "res-01",
+      "to": "t-resolve-reply",
+      "kind": "proved by",
+      "view": "proof"
+    },
+    {
+      "from": "res-01",
+      "to": "t-target-after-put",
+      "kind": "proved by",
+      "view": "proof"
+    },
+    {
+      "from": "res-01",
+      "to": "t-gone-after-delete",
+      "kind": "proved by",
+      "view": "proof"
+    },
+    {
+      "from": "res-01",
+      "to": "t-target-kept",
+      "kind": "proved by",
+      "view": "proof"
+    },
+    {
+      "from": "list-01",
+      "to": "t-list-mine-exact",
+      "kind": "proved by",
+      "view": "proof"
+    },
+    {
+      "from": "pf-01",
+      "to": "t-panic-free",
+      "kind": "proved by",
+      "view": "proof"
+    },
+    {
+      "from": "pf-01",
+      "to": "t-encode-slug",
+      "kind": "proved by",
+      "view": "proof"
+    },
+    {
+      "from": "inv-01",
+      "to": "a-serializable",
+      "kind": "assumes",
+      "view": "proof"
+    },
+    {
+      "from": "auth-01",
+      "to": "t-bob-cannot-retarget",
+      "kind": "illustrated by",
+      "view": "proof"
+    },
+    {
+      "from": "inv-01",
+      "to": "t-slug-taken",
+      "kind": "illustrated by",
+      "view": "proof"
+    },
+    {
+      "from": "t-reachable-inv",
+      "to": "t-inv-preserved",
+      "kind": "induction step",
+      "view": "proof"
+    },
+    {
+      "from": "t-reachable-inv",
+      "to": "a-reachable",
+      "kind": "assumes",
+      "view": "proof"
+    },
+    {
+      "from": "t-reachable-inv",
+      "to": "s-inv",
+      "kind": "stated over",
+      "view": "proof"
+    },
+    {
+      "from": "t-inv-preserved",
+      "to": "s-applywrite",
+      "kind": "stated over",
+      "view": "proof"
+    },
+    {
+      "from": "t-inv-preserved",
+      "to": "t-writes-of",
+      "kind": "splits on",
+      "view": "proof"
+    },
+    {
+      "from": "t-owner-kept",
+      "to": "t-kept",
+      "kind": "from",
+      "view": "proof"
+    },
+    {
+      "from": "t-clicks-kept",
+      "to": "t-kept",
+      "kind": "from",
+      "view": "proof"
+    },
+    {
+      "from": "t-kept",
+      "to": "a-inv-pre",
+      "kind": "assumes",
+      "view": "proof"
+    },
+    {
+      "from": "t-kept",
+      "to": "s-bump",
+      "kind": "stated over",
+      "view": "proof"
+    },
+    {
+      "from": "t-authorized-reachable",
+      "to": "t-authorized",
+      "kind": "from",
+      "view": "proof"
+    },
+    {
+      "from": "t-authorized-reachable",
+      "to": "a-reachable",
+      "kind": "assumes",
+      "view": "proof"
+    },
+    {
+      "from": "t-authorized",
+      "to": "s-allowed",
+      "kind": "stated over",
+      "view": "proof"
+    },
+    {
+      "from": "t-authorized",
+      "to": "t-writes-of",
+      "kind": "splits on",
+      "view": "proof"
+    },
+    {
+      "from": "t-others-unchanged",
+      "to": "a-inv-pre",
+      "kind": "assumes",
+      "view": "proof"
+    },
+    {
+      "from": "t-target-after-put",
+      "to": "a-inv-pre",
+      "kind": "assumes",
+      "view": "proof"
+    },
+    {
+      "from": "t-target-kept",
+      "to": "a-inv-pre",
+      "kind": "assumes",
+      "view": "proof"
+    },
+    {
+      "from": "s-inv",
+      "to": "s-valid",
+      "kind": "uses",
+      "view": "proof"
+    },
+    {
+      "from": "s-allowed",
+      "to": "s-valid",
+      "kind": "uses",
+      "view": "proof"
+    },
+    {
+      "from": "s-allowed",
+      "to": "s-bump",
+      "kind": "uses",
+      "view": "proof"
+    },
+    {
+      "from": "t-writes-of",
+      "to": "t-shorten-spec",
+      "kind": "command lemma",
+      "view": "proof"
+    },
+    {
+      "from": "t-writes-of",
+      "to": "t-retarget-spec",
+      "kind": "command lemma",
+      "view": "proof"
+    },
+    {
+      "from": "t-writes-of",
+      "to": "t-delete-spec",
+      "kind": "command lemma",
+      "view": "proof"
+    },
+    {
+      "from": "t-writes-of",
+      "to": "t-resolve-spec",
+      "kind": "command lemma",
+      "view": "proof"
+    },
+    {
+      "from": "t-writes-of",
+      "to": "t-list-mine-spec",
+      "kind": "command lemma",
+      "view": "proof"
+    },
+    {
+      "from": "t-resolve-reply",
+      "to": "t-resolve-spec",
+      "kind": "command lemma",
+      "view": "proof"
+    },
+    {
+      "from": "t-list-mine-exact",
+      "to": "t-list-mine-spec",
+      "kind": "command lemma",
+      "view": "proof"
+    },
+    {
+      "from": "t-panic-free",
+      "to": "t-encode-slug",
+      "kind": "command lemma",
+      "view": "proof"
+    },
+    {
+      "from": "t-shorten-spec",
+      "to": "i-put-new",
+      "kind": "about extracted code",
+      "view": "proof"
+    },
+    {
+      "from": "t-retarget-spec",
+      "to": "i-retarget",
+      "kind": "about extracted code",
+      "view": "proof"
+    },
+    {
+      "from": "t-delete-spec",
+      "to": "i-delete",
+      "kind": "about extracted code",
+      "view": "proof"
+    },
+    {
+      "from": "t-resolve-spec",
+      "to": "i-resolve",
+      "kind": "about extracted code",
+      "view": "proof"
+    },
+    {
+      "from": "t-list-mine-spec",
+      "to": "i-list-mine",
+      "kind": "about extracted code",
+      "view": "proof"
+    },
+    {
+      "from": "t-encode-slug",
+      "to": "i-encode-slug",
+      "kind": "about extracted code",
+      "view": "proof"
+    },
+    {
+      "from": "t-is-http",
+      "to": "i-is-http",
+      "kind": "about extracted code",
+      "view": "proof"
+    },
+    {
+      "from": "t-panic-free",
+      "to": "i-transition",
+      "kind": "about extracted code",
+      "view": "proof"
+    },
+    {
+      "from": "t-apply-spec",
+      "to": "i-apply-write",
+      "kind": "about extracted code",
+      "view": "proof"
+    },
+    {
+      "from": "t-shorten-spec",
+      "to": "t-is-http",
+      "kind": "uses helper specs",
+      "view": "proof"
+    },
+    {
+      "from": "t-db-inv",
+      "to": "t-inv-preserved",
+      "kind": "invariant discharged for",
+      "view": "proof"
+    },
+    {
+      "from": "t-db-inv",
+      "to": "t-stored",
+      "kind": "bridged by",
+      "view": "proof"
+    },
+    {
+      "from": "t-db-inv",
+      "to": "a-schema",
+      "kind": "assumes",
+      "view": "proof"
+    },
+    {
+      "from": "t-stored",
+      "to": "t-apply-spec",
+      "kind": "connects to",
+      "view": "proof"
+    },
+    {
+      "from": "t-s1-reachable",
+      "to": "a-reachable",
+      "kind": "shows the hypothesis can be met for",
+      "view": "proof"
+    },
+    {
+      "from": "t-apply-spec",
+      "to": "b-extraction",
+      "kind": "about the translation",
+      "view": "proof"
+    },
+    {
+      "from": "t-shorten-spec",
+      "to": "b-extraction",
+      "kind": "about the translation",
+      "view": "proof"
+    },
+    {
+      "from": "t-retarget-spec",
+      "to": "b-extraction",
+      "kind": "about the translation",
+      "view": "proof"
+    },
+    {
+      "from": "t-delete-spec",
+      "to": "b-extraction",
+      "kind": "about the translation",
+      "view": "proof"
+    },
+    {
+      "from": "t-resolve-spec",
+      "to": "b-extraction",
+      "kind": "about the translation",
+      "view": "proof"
+    },
+    {
+      "from": "t-list-mine-spec",
+      "to": "b-extraction",
+      "kind": "about the translation",
+      "view": "proof"
+    },
+    {
+      "from": "i-rpc",
+      "to": "b-auth",
+      "kind": "verifies bearer token",
+      "view": "flow"
+    },
+    {
+      "from": "b-auth",
+      "to": "b-json",
+      "kind": "supplies Principal",
+      "view": "flow"
+    },
+    {
+      "from": "b-json",
+      "to": "b-engine",
+      "kind": "hands command to engine",
+      "view": "flow"
+    },
+    {
+      "from": "b-engine",
+      "to": "b-tenant",
+      "kind": "maps caller to tenant",
+      "view": "flow"
+    },
+    {
+      "from": "b-engine",
+      "to": "i-transition",
+      "kind": "runs transition in a SERIALIZABLE transaction",
+      "view": "flow"
+    },
+    {
+      "from": "i-transition",
+      "to": "i-put-new",
+      "kind": "Shorten, ShortenGenerated",
+      "view": "flow"
+    },
+    {
+      "from": "i-transition",
+      "to": "i-retarget",
+      "kind": "dispatches Retarget",
+      "view": "flow"
+    },
+    {
+      "from": "i-transition",
+      "to": "i-delete",
+      "kind": "dispatches Delete",
+      "view": "flow"
+    },
+    {
+      "from": "i-transition",
+      "to": "i-resolve",
+      "kind": "dispatches Resolve",
+      "view": "flow"
+    },
+    {
+      "from": "i-transition",
+      "to": "i-list-mine",
+      "kind": "dispatches ListMine",
+      "view": "flow"
+    },
+    {
+      "from": "b-seed",
+      "to": "i-encode-slug",
+      "kind": "seed for ShortenGenerated",
+      "view": "flow"
+    },
+    {
+      "from": "i-put-new",
+      "to": "i-is-http",
+      "kind": "checks the target",
+      "view": "flow"
+    },
+    {
+      "from": "i-transition",
+      "to": "i-apply-write",
+      "kind": "writes committed through",
+      "view": "flow"
+    },
+    {
+      "from": "b-redirect",
+      "to": "b-engine",
+      "kind": "runs Resolve as anonymous",
+      "view": "flow"
+    },
+    {
+      "from": "b-redirect",
+      "to": "i-resolve",
+      "kind": "302 to its target",
+      "view": "flow"
+    }
+  ]
+}
