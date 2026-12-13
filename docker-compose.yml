@@ -1,0 +1,15 @@
+# PostgreSQL for the server: `docker compose up -d --wait`.
+# Port 55433, so it does not clash with the h5i tutorials' 55432.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: h5i
+      POSTGRES_PASSWORD: h5i
+    ports:
+      - "127.0.0.1:55433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U h5i"]
+      interval: 1s
+      timeout: 5s
+      retries: 30
