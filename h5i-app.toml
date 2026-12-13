@@ -28,3 +28,45 @@ theorems = [
 [obligations]
 # `check` requires exactly `H5iAppLib.Obligation.PanicFree` of the kernel's `transition`.
 panic-free = "h5i_app_shortener_kernel.Theorems.panic_free"
+
+# One per requirement ID of specs/001-shortener/spec.md (see the plan's Proof
+# Map). Each `old` matches kernel/src/lib.rs exactly once.
+[[mutant]]
+name = "inv_01_link_appended"
+old = "Write::PutLink(l) => Link::put(&mut s.links, l),"
+new = "Write::PutLink(l) => s.links.push(l),"
+
+[[mutant]]
+name = "inv_02_shorten_over_taken"
+old = "if is_taken(&s.links, &slug) {"
+new = "if false {"
+
+[[mutant]]
+name = "inv_03_empty_slug"
+old = "s.len() > 0 && s.len() <= MAX_SLUG"
+new = "s.len() <= MAX_SLUG"
+
+[[mutant]]
+name = "inv_04_clicks_wrap"
+old = "if l.clicks == u64::MAX { l.clicks } else { l.clicks + 1 }"
+new = "if l.clicks == u64::MAX { 0 } else { l.clicks + 1 }"
+
+[[mutant]]
+name = "auth_01_retarget_any_link"
+old = "if l.owner != user {"
+new = "if false {"
+
+[[mutant]]
+name = "auth_02_delete_any_link"
+old = "if l.owner == user {"
+new = "if true {"
+
+[[mutant]]
+name = "res_01_retarget_keeps_old"
+old = "target: target.clone(), clicks: l.clicks"
+new = "target: l.target.clone(), clicks: l.clicks"
+
+[[mutant]]
+name = "list_01_list_all"
+old = "if s.links[i].owner == user {"
+new = "if true {"
